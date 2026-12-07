@@ -11,6 +11,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/smpte302m"
 	mcmpegts "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
 	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/substructs"
@@ -26,6 +27,12 @@ func multiplyAndDivide(v, m, d int64) int64 {
 	secs := v / d
 	dec := v % d
 	return (secs*m + dec*m/d)
+}
+
+func smpte302mIsSupported(forma *format.LPCM) bool {
+	return forma.SampleRate == smpte302m.SampleRate &&
+		(forma.BitDepth == 16 || forma.BitDepth == 24) &&
+		forma.ChannelCount <= 8 && (forma.ChannelCount%2) == 0
 }
 
 // FromStream maps a MediaMTX stream to a MPEG-TS writer.
@@ -380,6 +387,37 @@ func FromStream(
 							track,
 							multiplyAndDivide(u.PTS, 90000, int64(clockRate)),
 							u.Payload.(unit.PayloadAC3))
+						if err != nil {
+							return err
+						}
+
+						return bw.Flush()
+					})
+
+			case *format.LPCM:
+				if !smpte302mIsSupported(forma) {
+					continue
+				}
+
+				track := &mcmpegts.Track{Codec: &tscodecs.SMPTE302M{
+					BitDepth:     forma.BitDepth,
+					ChannelCount: forma.ChannelCount,
+				}}
+
+				addTrack(
+					media,
+					forma,
+					track,
+					func(u *unit.Unit) error {
+						if u.NilPayload() {
+							return nil
+						}
+
+						sconn.SetWriteDeadline(time.Now().Add(writeTimeout))
+						err := (*w).WriteSMPTE302M(
+							track,
+							multiplyAndDivide(u.PTS, 90000, int64(clockRate)),
+							u.Payload.(unit.PayloadLPCM))
 						if err != nil {
 							return err
 						}

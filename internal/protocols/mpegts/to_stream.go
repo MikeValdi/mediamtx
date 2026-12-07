@@ -9,6 +9,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/smpte302m"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
 	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
 
@@ -19,7 +20,7 @@ import (
 
 var errNoSupportedCodecs = errors.New(
 	"the stream doesn't contain any supported codec, which are currently " +
-		"H265, H264, MPEG-4 Video, MPEG-1/2 Video, Opus, MPEG-4 Audio, MPEG-1/2 Audio, AC-3")
+		"H265, H264, MPEG-4 Video, MPEG-1/2 Video, Opus, MPEG-4 Audio, MPEG-1/2 Audio, AC-3, LPCM (SMPTE 302M)")
 
 // ToStream maps a MPEG-TS stream to a MediaMTX stream.
 func ToStream(
@@ -252,6 +253,32 @@ func ToStream(
 				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
 					PTS:     multiplyAndDivide(pts, int64(medi.Formats[0].ClockRate()), 90000),
 					Payload: unit.PayloadAC3(frames),
+				})
+				return nil
+			})
+
+		case *tscodecs.SMPTE302M:
+			bitDepth := codec.BitDepth
+			if bitDepth == 20 {
+				bitDepth = 24
+			}
+
+			medi = &description.Media{
+				Type: description.MediaTypeAudio,
+				Formats: []format.Format{&format.LPCM{
+					PayloadTyp:   96,
+					BitDepth:     bitDepth,
+					SampleRate:   smpte302m.SampleRate,
+					ChannelCount: codec.ChannelCount,
+				}},
+			}
+
+			r.OnDataSMPTE302M(track, func(pts int64, samples []byte) error {
+				pts = td.Decode(pts)
+
+				(*subStream).WriteUnit(medi, medi.Formats[0], &unit.Unit{
+					PTS:     multiplyAndDivide(pts, smpte302m.SampleRate, 90000),
+					Payload: unit.PayloadLPCM(samples),
 				})
 				return nil
 			})
