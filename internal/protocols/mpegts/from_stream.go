@@ -10,6 +10,7 @@ import (
 	"github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg1video"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	mcmpegts "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
 	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
@@ -171,8 +172,7 @@ func FromStream(
 			case *format.MPEG1Video:
 				track := &mcmpegts.Track{Codec: &tscodecs.MPEG1Video{}}
 
-				firstReceived := false
-				var lastPTS int64
+				var dtsExtractor mpeg1video.DTSExtractor
 
 				addTrack(
 					media,
@@ -183,17 +183,16 @@ func FromStream(
 							return nil
 						}
 
-						if !firstReceived {
-							firstReceived = true
-						} else if u.PTS < lastPTS {
-							return fmt.Errorf("MPEG-1/2 Video streams with B-frames are not supported (yet)")
+						dts, ok := dtsExtractor.Extract(u.Payload.(unit.PayloadMPEG1Video), u.PTS)
+						if !ok {
+							return nil
 						}
-						lastPTS = u.PTS
 
 						sconn.SetWriteDeadline(time.Now().Add(writeTimeout))
-						err := (*w).WriteMPEG1Video(
+						err := (*w).WriteMPEG1Video2(
 							track,
 							u.PTS, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
+							dts,
 							u.Payload.(unit.PayloadMPEG1Video))
 						if err != nil {
 							return err

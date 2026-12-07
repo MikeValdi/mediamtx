@@ -11,6 +11,7 @@ import (
 	rtspformat "github.com/bluenviron/gortsplib/v5/pkg/format"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h264"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg1video"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4video"
 	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
@@ -209,8 +210,7 @@ func (f *formatMPEGTS) initialize() bool {
 			case *rtspformat.MPEG1Video:
 				track := addTrack(&tscodecs.MPEG1Video{})
 
-				firstReceived := false
-				var lastPTS int64
+				var dtsExtractor mpeg1video.DTSExtractor
 
 				f.ri.reader.OnData(
 					media,
@@ -220,23 +220,22 @@ func (f *formatMPEGTS) initialize() bool {
 							return nil
 						}
 
-						if !firstReceived {
-							firstReceived = true
-						} else if u.PTS < lastPTS {
-							return fmt.Errorf("MPEG-1/2 Video streams with B-frames are not supported (yet)")
+						dts, ok := dtsExtractor.Extract(u.Payload.(unit.PayloadMPEG1Video), u.PTS)
+						if !ok {
+							return nil
 						}
-						lastPTS = u.PTS
 
 						randomAccess := bytes.Contains(u.Payload.(unit.PayloadMPEG1Video), []byte{0, 0, 1, 0xB8})
 
 						return track.write(
-							timestampToDuration(u.PTS, clockRate),
+							timestampToDuration(dts, clockRate),
 							u.NTP,
 							randomAccess,
 							func(mtrack *mpegts.Track) error {
-								return f.mw.WriteMPEG1Video(
+								return f.mw.WriteMPEG1Video2(
 									mtrack,
 									u.PTS, // no conversion is needed since clock rate is 90khz in both MPEG-TS and RTSP
+									dts,
 									u.Payload.(unit.PayloadMPEG1Video))
 							},
 						)

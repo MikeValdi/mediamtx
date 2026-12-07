@@ -14,6 +14,7 @@ import (
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/h265"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/jpeg"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg1audio"
+	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg1video"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4audio"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/mpeg4video"
 	"github.com/bluenviron/mediacommon/v2/pkg/codecs/opus"
@@ -538,7 +539,7 @@ func (f *formatFMP4) initialize() bool {
 				track := addTrack(origFormat, codec)
 
 				firstReceived := false
-				var lastPTS int64
+				var dtsExtractor mpeg1video.DTSExtractor
 
 				f.ri.reader.OnData(
 					origMedia,
@@ -567,17 +568,20 @@ func (f *formatFMP4) initialize() bool {
 								return nil
 							}
 							firstReceived = true
-						} else if u.PTS < lastPTS {
-							return fmt.Errorf("MPEG-1/2 Video streams with B-frames are not supported (yet)")
 						}
-						lastPTS = u.PTS
+
+						dts, ok := dtsExtractor.Extract(u.Payload.(unit.PayloadMPEG1Video), u.PTS)
+						if !ok {
+							return nil
+						}
 
 						return track.write(&formatFMP4Sample{
 							Sample: &fmp4.Sample{
 								Payload:         u.Payload.(unit.PayloadMPEG1Video),
 								IsNonSyncSample: !randomAccess,
+								PTSOffset:       int32(u.PTS - dts),
 							},
-							dts: u.PTS,
+							dts: dts,
 							ntp: u.NTP,
 						})
 					})
